@@ -1,0 +1,2 @@
+[console_scripts]
+pdfpipe = pdfpipe.__main__:main

@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "code-review-graph": {
+      "type": "local",
+      "command": [
+        "C:\\ProgramData\\miniconda3\\python.exe",
+        "-m",
+        "code_review_graph",
+        "serve",
+        "--repo",
+        "D:\\PDF Processing"
+      ]
+    }
+  }
+}
