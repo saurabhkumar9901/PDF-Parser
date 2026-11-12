@@ -40,17 +40,19 @@ class StubEmbedder:
 
 
 class ColSmolEmbedder:
-    """ColSmol multi-vector retriever via sentence-transformers.
+    """ColIdefics3 (ColSmol) multi-vector retriever, CPU or CUDA.
 
-    ``vidore/colSmol-500M`` (and ``...-256M``) ship as sentence-transformers
-    ``MultiVectorEncoder`` models, so we use that loader rather than colpali_engine's
-    ``ColIdefics3`` (which expects a base VLM + LoRA adapter layout).
+    Loads a self-contained ColIdefics3 checkpoint (e.g.
+    ``vidore/ColSmolVLM-500M-Base-22750``). The 256 M variant is selectable via
+    ``PDFPIPE_COLPALI_MODEL`` (e.g. ``vidore/ColSmolVLM-Instruct-256M-base``).
     """
 
     def __init__(self, model_name: str, device: str = "cpu") -> None:
         self.model_name = model_name
         self.device = device
         self._model = None
+        self._processor = None
+        self._torch = None
         self._lock = threading.Lock()
 
     def _load(self) -> None:
@@ -59,27 +61,36 @@ class ColSmolEmbedder:
         with self._lock:
             if self._model is not None:
                 return
-            from sentence_transformers import MultiVectorEncoder
+            import torch
+            from colpali_engine.models import ColIdefics3, ColIdefics3Processor
 
-            self._model = MultiVectorEncoder(self.model_name, device=self.device)
+            dtype = torch.bfloat16 if self.device.startswith("cuda") else torch.float32
+            self._model = (
+                ColIdefics3.from_pretrained(
+                    self.model_name,
+                    torch_dtype=dtype,
+                    device_map=self.device,
+                )
+                .eval()
+            )
+            self._processor = ColIdefics3Processor.from_pretrained(self.model_name)
+            self._torch = torch
+
+    def _forward(self, batch) -> list[np.ndarray]:
+        torch = self._torch
+        with torch.no_grad():
+            embeddings = self._model(**batch)
+        return [row.detach().cpu().float().numpy() for row in embeddings]
 
     def embed_images(self, images: list[Image.Image]) -> list[np.ndarray]:
         self._load()
-        arrays = self._model.encode_document(
-            images, convert_to_numpy=True, show_progress_bar=False
-        )
-        if isinstance(arrays, np.ndarray):
-            arrays = [arrays]
-        return [np.asarray(array, dtype=np.float32) for array in arrays]
+        batch = self._processor.process_images(images).to(self._model.device)
+        return self._forward(batch)
 
     def embed_queries(self, texts: list[str]) -> list[np.ndarray]:
         self._load()
-        arrays = self._model.encode_query(
-            texts, convert_to_numpy=True, show_progress_bar=False
-        )
-        if isinstance(arrays, np.ndarray):
-            arrays = [arrays]
-        return [np.asarray(array, dtype=np.float32) for array in arrays]
+        batch = self._processor.process_queries(texts).to(self._model.device)
+        return self._forward(batch)
 
 
 _embedders: dict[tuple[str, str, str], Embedder] = {}

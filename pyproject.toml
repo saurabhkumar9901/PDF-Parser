@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-models = ["colpali-engine>=0.3.18", "sentence-transformers[image]>=6.0.0", "transformers>=4.46"]
+models = ["colpali-engine>=0.3.18", "transformers>=4.46"]
 dev = ["pytest>=8", "httpx>=0.27"]
 
 [project.scripts]

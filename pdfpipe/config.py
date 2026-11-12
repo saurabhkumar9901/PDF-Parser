@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # --- embeddings ---
     embed_enabled: bool = True
     embedder: Literal["colsmol", "stub"] = "colsmol"
-    colpali_model: str = "vidore/colSmol-500M"
+    colpali_model: str = "vidore/ColSmolVLM-500M-Base-22750"
     embedding_device: str = "cpu"
     embed_pages: bool = True
     embed_rois: bool = True

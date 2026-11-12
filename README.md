@@ -109,7 +109,7 @@ All settings are environment variables with the `PDFPIPE_` prefix (or a `.env` f
 | `PDFPIPE_OCR_LANG` | `en` | RapidOCR language list |
 | `PDFPIPE_EMBED_ENABLED` | `true` | master switch |
 | `PDFPIPE_EMBEDDER` | `colsmol` | `stub` for tests |
-| `PDFPIPE_COLPALI_MODEL` | `vidore/colSmol-500M` | `vidore/colSmol-256M` for slower machines |
+| `PDFPIPE_COLPALI_MODEL` | `vidore/ColSmolVLM-500M-Base-22750` | `vidore/ColSmolVLM-Instruct-256M-base` for slower machines |
 | `PDFPIPE_EMBEDDING_DEVICE` | `cpu` | `cuda` if available |
 | `PDFPIPE_EMBED_PAGES` / `PDFPIPE_EMBED_ROIS` | `true` | index both scopes |
 | `PDFPIPE_MAX_UPLOAD_MB` | `100` | |
@@ -119,11 +119,11 @@ All settings are environment variables with the `PDFPIPE_` prefix (or a `.env` f
 ## First run
 
 Docling downloads its layout, TableFormer and RapidOCR weights on the first
-conversion (~hundreds of MB). ColSmol (`vidore/colSmol-500M`) downloads its base
-backbone (`vidore/ColSmolVLM-Instruct-500M`, ~900 MB) plus a 66 MB adapter on the
-first embedding call. If you only want to validate extraction, run with
-`PDFPIPE_EMBED_ENABLED=false` first. The embedding model is loaded via
-`sentence-transformers` (`MultiVectorEncoder`).
+conversion (~hundreds of MB). ColSmol (`vidore/ColSmolVLM-500M-Base-22750`, a
+self-contained ColIdefics3 checkpoint, ~878 MB) downloads on the first embedding
+call. If you only want to validate extraction, run with
+`PDFPIPE_EMBED_ENABLED=false` first. The 256 M variant is selectable via
+`PDFPIPE_COLPALI_MODEL=vidore/ColSmolVLM-Instruct-256M-base`.
 
 ## Known limits
 
