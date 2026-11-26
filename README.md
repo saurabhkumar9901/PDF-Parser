@@ -136,9 +136,9 @@ call. If you only want to validate extraction, run with
 - **OCR is verified on simulated scans only.** The branch is wired to RapidOCR and
   covered by a rasterized-page test, but the sample corpus is born-digital, so real
   scanner artifacts (skew, speckle, low DPI) remain unproven.
-- **CPU cost.** ColSmol-500M on CPU is seconds per image; a 21-page factsheet with
-  ~40 ROIs takes minutes, mostly in embedding. Disable with `PDFPIPE_EMBED_ENABLED=false`
-  when you only need extraction.
+- **CPU cost.** ColSmol on CPU is ~2-3 s per image; the 21-page sample (153 ROIs +
+  21 page images) took ~56 min end-to-end, almost all of it in embedding. Disable with
+  `PDFPIPE_EMBED_ENABLED=false` when you only need extraction.
 - **Brute-force search.** `VectorIndex` reloads manifests per query; fine for
   thousands of ROIs, not for millions.
 - **No auth.** Bind to localhost unless you put it behind a proxy.
