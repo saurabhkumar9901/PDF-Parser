@@ -107,8 +107,7 @@ All settings are environment variables with the `PDFPIPE_` prefix (or a `.env` f
 | `PDFPIPE_OCR_MIN_CHARS` | `50` | below this OCR is forced |
 | `PDFPIPE_CROP_DPI` | `200` | crop resolution |
 | `PDFPIPE_OCR_LANG` | `en` | RapidOCR language list |
-| `PDFPIPE_TABLE_STRUCTURE_ENGINE` | `v1` | `v1`, `v2`, or `granite` (Granite Vision 4.1 4B VLM; see `tools/README.md`) |
-| `PDFPIPE_ARTIFACTS_PATH` | (unset) | directory containing downloaded model artifacts (used by `granite`) |
+| `PDFPIPE_TABLE_STRUCTURE_ENGINE` | `v1` | `v2` A/B tests the TableFormerV2 preview |
 | `PDFPIPE_EMBED_ENABLED` | `true` | master switch |
 | `PDFPIPE_EMBEDDER` | `colsmol` | `stub` for tests |
 | `PDFPIPE_COLPALI_MODEL` | `vidore/ColSmolVLM-500M-Base-22750` | `vidore/ColSmolVLM-Instruct-256M-base` for slower machines |

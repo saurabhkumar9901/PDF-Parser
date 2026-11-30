@@ -40,6 +40,13 @@ and `report.json`.
 - empty cells: TATR cells with no assigned OCR text
 - whether `Capital Small Finance` and `Oswal Pumps` land in separate rows
 
+## Granite Vision 4.1 4B — attempted, not viable on this CPU
+
+The model loads (≈13 s, 8 GB bf16) but `generate()` crashes the process on this
+machine (Ryzen 5 5600GT, CPU-only, torch 2.13) even with `attn_implementation="eager"`
+and `use_cache=False`. Reproduced on a 673×1006 crop with `max_new_tokens=4`.
+Conclusion: not deployable on the target CPU; TableFormer V1 stays the default.
+
 ## Result on the sample factsheet
 
 `doc-id = c272b5e0...cdff074`, 6 table crops, CPU, TATR v1.0 at threshold 0.5:

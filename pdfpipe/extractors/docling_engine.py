@@ -35,20 +35,6 @@ def _table_structure_options(settings: Settings) -> Any:
         else:
             return TableStructureV2Options(do_cell_matching=True)
 
-    if settings.table_structure_engine == "granite":
-        try:
-            from docling.datamodel.pipeline_options import (
-                GraniteVisionTableStructureOptions,
-            )
-        except ImportError:
-            _log.warning(
-                "table_structure_engine=granite requested, but this Docling build "
-                "has no GraniteVisionTableStructureOptions; falling back to "
-                "TableFormer V1."
-            )
-        else:
-            return GraniteVisionTableStructureOptions()
-
     return TableStructureOptions(
         mode=TableFormerMode.ACCURATE,
         do_cell_matching=True,
@@ -64,8 +50,6 @@ def _build_converter(do_ocr: bool, settings: Settings) -> Any:
     options.do_ocr = do_ocr
     options.do_table_structure = True
     options.table_structure_options = _table_structure_options(settings)
-    if settings.artifacts_path is not None:
-        options.artifacts_path = settings.artifacts_path
 
     if do_ocr:
         try:
