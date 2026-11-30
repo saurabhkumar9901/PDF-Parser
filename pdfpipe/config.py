@@ -33,6 +33,10 @@ class Settings(BaseSettings):
 
     # --- docling ---
     ocr_lang: str = "en"
+    # Table structure engine. "v1" is the production TableFormer; "v2" selects
+    # the TableFormerV2 preview model for A/B measurements.
+    table_structure_engine: Literal["v1", "v2", "granite"] = "v1"
+    artifacts_path: Path | None = None
 
     # --- embeddings ---
     embed_enabled: bool = True

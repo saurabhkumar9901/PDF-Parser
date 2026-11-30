@@ -107,6 +107,8 @@ All settings are environment variables with the `PDFPIPE_` prefix (or a `.env` f
 | `PDFPIPE_OCR_MIN_CHARS` | `50` | below this OCR is forced |
 | `PDFPIPE_CROP_DPI` | `200` | crop resolution |
 | `PDFPIPE_OCR_LANG` | `en` | RapidOCR language list |
+| `PDFPIPE_TABLE_STRUCTURE_ENGINE` | `v1` | `v1`, `v2`, or `granite` (Granite Vision 4.1 4B VLM; see `tools/README.md`) |
+| `PDFPIPE_ARTIFACTS_PATH` | (unset) | directory containing downloaded model artifacts (used by `granite`) |
 | `PDFPIPE_EMBED_ENABLED` | `true` | master switch |
 | `PDFPIPE_EMBEDDER` | `colsmol` | `stub` for tests |
 | `PDFPIPE_COLPALI_MODEL` | `vidore/ColSmolVLM-500M-Base-22750` | `vidore/ColSmolVLM-Instruct-256M-base` for slower machines |
@@ -133,6 +135,10 @@ call. If you only want to validate extraction, run with
 - **Table cells without boxes.** Docling's cell matcher drops cells it cannot align to a
   row/column band (~5% on the sample factsheet); those cells keep their text and spans
   but have `bbox: null`, and the run records a warning with the count.
+- **TableFormerV2 is a preview, not an upgrade.** `PDFPIPE_TABLE_STRUCTURE_ENGINE=v2`
+  exists for A/B runs, but on the scanned 150 DPI factsheet it fragmented the table
+  grid into hundreds of single-cell lines and ran ~2.7x slower than V1 accurate.
+  Keep the default on `v1`.
 - **OCR is verified on simulated scans only.** The branch is wired to RapidOCR and
   covered by a rasterized-page test, but the sample corpus is born-digital, so real
   scanner artifacts (skew, speckle, low DPI) remain unproven.

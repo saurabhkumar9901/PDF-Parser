@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import shutil
 from pathlib import Path
+from typing import Any
 
 from .config import Settings, get_settings
 from .pipeline import process_pdf
@@ -31,8 +32,15 @@ def _serve(args: argparse.Namespace, settings: Settings) -> None:
 
 
 def _ingest(args: argparse.Namespace, settings: Settings) -> None:
+    updates: dict[str, Any] = {}
     if args.no_embeddings:
-        settings = settings.model_copy(update={"embed_enabled": False})
+        updates["embed_enabled"] = False
+    if getattr(args, "table_engine", None):
+        updates["table_structure_engine"] = args.table_engine
+    if getattr(args, "artifacts_path", None):
+        updates["artifacts_path"] = args.artifacts_path
+    if updates:
+        settings = settings.model_copy(update=updates)
 
     store = ArtifactStore(settings.data_dir)
     for raw in args.files:
@@ -66,6 +74,17 @@ def main(argv: list[str] | None = None) -> None:
     ingest = subparsers.add_parser("ingest", help="process PDFs without the API")
     ingest.add_argument("files", nargs="+")
     ingest.add_argument("--no-embeddings", action="store_true")
+    ingest.add_argument(
+        "--table-engine",
+        choices=["v1", "v2", "granite"],
+        help="table structure engine (default: PDFPIPE_TABLE_STRUCTURE_ENGINE)",
+    )
+    ingest.add_argument(
+        "--artifacts-path",
+        type=Path,
+        default=None,
+        help="directory containing downloaded model artifacts",
+    )
 
     args = parser.parse_args(argv)
     settings = get_settings()

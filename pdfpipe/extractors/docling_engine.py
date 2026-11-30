@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 from pathlib import Path
 from typing import Any
@@ -7,8 +8,51 @@ from typing import Any
 from ..config import Settings
 from ..models import BBox, Block, Cell, Table
 
-_converters: dict[bool, Any] = {}
+_converters: dict[tuple[bool, str], Any] = {}
 _lock = threading.Lock()
+_log = logging.getLogger(__name__)
+
+
+def _table_structure_options(settings: Settings) -> Any:
+    """Docling table-structure options for the configured engine.
+
+    V1 remains the default. V2 is the TableFormerV2 preview, kept behind a flag
+    so it can be measured without changing the production path.
+    """
+    from docling.datamodel.pipeline_options import (
+        TableFormerMode,
+        TableStructureOptions,
+    )
+
+    if settings.table_structure_engine == "v2":
+        try:
+            from docling.datamodel.pipeline_options import TableStructureV2Options
+        except ImportError:
+            _log.warning(
+                "table_structure_engine=v2 requested, but this Docling build has "
+                "no TableStructureV2Options; falling back to TableFormer V1."
+            )
+        else:
+            return TableStructureV2Options(do_cell_matching=True)
+
+    if settings.table_structure_engine == "granite":
+        try:
+            from docling.datamodel.pipeline_options import (
+                GraniteVisionTableStructureOptions,
+            )
+        except ImportError:
+            _log.warning(
+                "table_structure_engine=granite requested, but this Docling build "
+                "has no GraniteVisionTableStructureOptions; falling back to "
+                "TableFormer V1."
+            )
+        else:
+            return GraniteVisionTableStructureOptions()
+
+    return TableStructureOptions(
+        mode=TableFormerMode.ACCURATE,
+        do_cell_matching=True,
+    )
 
 
 def _build_converter(do_ocr: bool, settings: Settings) -> Any:
@@ -19,6 +63,9 @@ def _build_converter(do_ocr: bool, settings: Settings) -> Any:
     options = PdfPipelineOptions()
     options.do_ocr = do_ocr
     options.do_table_structure = True
+    options.table_structure_options = _table_structure_options(settings)
+    if settings.artifacts_path is not None:
+        options.artifacts_path = settings.artifacts_path
 
     if do_ocr:
         try:
@@ -36,12 +83,17 @@ def _build_converter(do_ocr: bool, settings: Settings) -> Any:
 
 
 def get_converter(do_ocr: bool, settings: Settings) -> Any:
-    """Converters are expensive to build (models load inside), so cache per OCR flag."""
+    """Converters are expensive to build (models load inside), so cache them.
+
+    The cache key includes the table engine so an A/B run can hold both
+    converters in the same process.
+    """
+    key = (do_ocr, settings.table_structure_engine)
     with _lock:
-        converter = _converters.get(do_ocr)
+        converter = _converters.get(key)
         if converter is None:
             converter = _build_converter(do_ocr, settings)
-            _converters[do_ocr] = converter
+            _converters[key] = converter
         return converter
 
 
