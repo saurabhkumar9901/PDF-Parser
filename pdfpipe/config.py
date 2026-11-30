@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     ocr_min_chars: int = 50
 
     # --- crops ---
-    crop_dpi: int = 200
+    crop_dpi: int = 600
     crop_padding_pt: float = 4.0
     min_crop_px: int = 8
 
@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     # Table structure engine. "v1" is the production TableFormer; "v2" selects
     # the TableFormerV2 preview model for A/B measurements.
     table_structure_engine: Literal["v1", "v2"] = "v1"
+    # Scaling factor for the page images fed to Docling's layout + TableFormer
+    # + OCR stages. 1.0 is standard; 2.0 upscales the internal render which
+    # often fixes row banding on dense scanned tables without code changes.
+    images_scale: float = 2.0
 
     # --- embeddings ---
     embed_enabled: bool = True

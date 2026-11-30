@@ -50,6 +50,7 @@ def _build_converter(do_ocr: bool, settings: Settings) -> Any:
     options.do_ocr = do_ocr
     options.do_table_structure = True
     options.table_structure_options = _table_structure_options(settings)
+    options.images_scale = settings.images_scale
 
     if do_ocr:
         try:

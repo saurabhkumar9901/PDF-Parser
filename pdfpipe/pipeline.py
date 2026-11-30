@@ -13,6 +13,7 @@ from .models import Block, DocumentResult, Page, PageRoute, ROI
 from .probe import PageSignals, probe, route_pages
 from .roi import PageRenderer, render_page
 from .store import ArtifactStore
+from .table_refine import refine_table
 
 ROI_KINDS = {"table", "picture", "caption"}
 ProgressCallback = Callable[[int, int], None]
@@ -178,6 +179,16 @@ def process_pdf(
             for block in page.blocks:
                 if block.type not in ROI_KINDS or block.bbox is None:
                     continue
+                if block.type == "table" and block.table is not None:
+                    block.table = refine_table(
+                        block.table,
+                        block.bbox,
+                        pdf_page,
+                        renderer,
+                        settings.crop_padding_pt,
+                        settings.min_crop_px,
+                    )
+                    block.markdown = block.table.markdown
                 image = renderer.crop(
                     block.bbox, settings.crop_padding_pt, settings.min_crop_px
                 )
