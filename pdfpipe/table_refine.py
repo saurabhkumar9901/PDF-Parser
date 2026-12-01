@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from dataclasses import dataclass
 from typing import Any
@@ -42,7 +43,7 @@ def _get_ocr() -> Any:
         if _ocr_engine is None:
             from rapidocr import RapidOCR
 
-            _ocr_engine = RapidOCR()
+            _ocr_engine = RapidOCR(params={"Global.use_cls": False})
         return _ocr_engine
 
 
@@ -120,6 +121,46 @@ def _column_intervals(table: Table) -> list[tuple[float, float]] | None:
         (min(x0 for x0, _ in col_xs[c]), max(x1 for _, x1 in col_xs[c]))
         for c in range(table.num_cols)
     ]
+
+
+def _column_intervals_from_atoms(
+    atoms: list[_Atom], expected_cols: int
+) -> list[tuple[float, float]] | None:
+    """Discover column [x0, x1] intervals from horizontal text density valleys."""
+    if not atoms or expected_cols < 2:
+        return None
+    x_min = int(min(a.x0 for a in atoms))
+    x_max = int(max(a.x1 for a in atoms)) + 1
+    if x_max <= x_min:
+        return None
+
+    cov = [0] * (x_max - x_min + 1)
+    for atom in atoms:
+        start = max(0, int(atom.x0) - x_min)
+        end = min(len(cov) - 1, int(atom.x1) - x_min)
+        for x in range(start, end + 1):
+            cov[x] += 1
+
+    peak = max(cov)
+    if peak < 2:
+        return None
+    thresh = max(1, int(0.12 * peak))
+
+    cols: list[tuple[float, float]] = []
+    in_col = False
+    col_start = 0
+    for idx, count in enumerate(cov):
+        if count > thresh and not in_col:
+            in_col = True
+            col_start = idx + x_min
+        elif count <= thresh and in_col:
+            in_col = False
+            if idx + x_min - col_start >= 5:
+                cols.append((float(col_start), float(idx + x_min - 1)))
+    if in_col and x_max - col_start >= 5:
+        cols.append((float(col_start), float(x_max)))
+
+    return cols if len(cols) == expected_cols else None
 
 
 def _extract_native_atoms(
@@ -295,22 +336,31 @@ def _assign_columns(
             atom.col_span = 1
 
 
-def _cluster_rows(atoms: list[_Atom]) -> list[list[_Atom]]:
+def _cluster_rows(
+    atoms: list[_Atom], col_start: int = 0, col_end: int | None = None
+) -> list[list[_Atom]]:
     """Group atomic line boxes into visual rows, keeping wrapped cells intact."""
     ordered = sorted(atoms, key=lambda a: (a.yc, a.x0))
     med_h = _median([a.height for a in ordered])
     if med_h <= 0:
         return [ordered] if ordered else []
 
+    if col_end is None:
+        col_end = max((a.col + a.col_span for a in ordered), default=1)
+    panel_cols = max(1, col_end - col_start)
+
+    def is_banner(atom: _Atom) -> bool:
+        return atom.col_span >= panel_cols
+
     # Pass 1: tight y-bands so distinct visual lines never merge prematurely.
     bands: list[list[_Atom]] = []
     for atom in ordered:
-        if atom.col_span > 1:
+        if is_banner(atom):
             bands.append([atom])
             continue
         placed = False
         for band in reversed(bands):
-            if any(x.col_span > 1 for x in band):
+            if any(is_banner(x) for x in band):
                 continue
             band_yc = sum(x.yc for x in band) / len(band)
             if abs(atom.yc - band_yc) <= 0.30 * med_h:
@@ -320,20 +370,20 @@ def _cluster_rows(atoms: list[_Atom]) -> list[list[_Atom]]:
         if not placed:
             bands.append([atom])
 
-    # Pass 2: merge (A, B, C) triples where B sits vertically between A and C
-    # in disjoint columns (middle-aligned neighbor of a 2-line wrapped cell).
     def band_yc(band: list[_Atom]) -> float:
         return sum(x.yc for x in band) / len(band)
 
     def band_cols(band: list[_Atom]) -> set[int]:
-        return {x.col for x in band if x.col_span == 1}
+        return {x.col for x in band if not is_banner(x)}
 
-    merged: list[list[_Atom]] = []
+    # Pass 2: merge (A, B, C) triples where B sits vertically between A and C
+    # in disjoint columns (middle-aligned neighbor of a 2-line wrapped cell).
+    pass2: list[list[_Atom]] = []
     i = 0
     while i < len(bands):
         if i + 2 < len(bands):
             a_band, b_band, c_band = bands[i], bands[i + 1], bands[i + 2]
-            if all(x.col_span == 1 for x in a_band + b_band + c_band):
+            if not any(is_banner(x) for x in a_band + b_band + c_band):
                 cols_a, cols_b, cols_c = (
                     band_cols(a_band),
                     band_cols(b_band),
@@ -347,13 +397,71 @@ def _cluster_rows(atoms: list[_Atom]) -> list[list[_Atom]]:
                     and (yc - yb) <= 0.75 * med_h
                     and (yc - ya) <= 1.35 * med_h
                 ):
-                    merged.append(a_band + b_band + c_band)
+                    pass2.append(a_band + b_band + c_band)
                     i += 3
                     continue
-        merged.append(bands[i])
+        pass2.append(bands[i])
+        i += 1
+
+    # Pass 3: merge (A, B) wrapped pairs where A holds the leading column and B
+    # holds the trailing value column (e.g. top-aligned name + bottom-aligned %).
+    last_col = col_end - 1
+    merged: list[list[_Atom]] = []
+    i = 0
+    while i < len(pass2):
+        if i + 1 < len(pass2) and panel_cols >= 3:
+            a_band, b_band = pass2[i], pass2[i + 1]
+            if not any(is_banner(x) for x in a_band + b_band):
+                cols_a, cols_b = band_cols(a_band), band_cols(b_band)
+                if (
+                    band_yc(b_band) - band_yc(a_band) <= 1.25 * med_h
+                    and col_start in cols_a
+                    and last_col not in cols_a
+                    and last_col in cols_b
+                    and (col_start not in cols_b or len(cols_a) == 1)
+                ):
+                    merged.append(a_band + b_band)
+                    i += 2
+                    continue
+        merged.append(pass2[i])
         i += 1
 
     return merged
+
+
+_TWO_DEC_PCT_RE = re.compile(r"^\d+\.\d{2}%$")
+_THREE_DIGIT_PCT_RE = re.compile(r"^(\d)(\d{2})%$")
+
+
+def _normalize_dropped_decimals(rows: list[list[Cell]], num_cols: int) -> None:
+    """Restore dropped decimal points (e.g. '104%' -> '1.04%') in 2-decimal % columns."""
+    for c_idx in range(num_cols):
+        col_cells = [
+            cell
+            for row in rows
+            for cell in row
+            if cell.col == c_idx
+            and cell.col_span == 1
+            and not cell.column_header
+            and cell.text.strip()
+        ]
+        two_dec = [
+            float(c.text.strip()[:-1])
+            for c in col_cells
+            if _TWO_DEC_PCT_RE.match(c.text.strip())
+        ]
+        pct_like = [c for c in col_cells if c.text.strip().endswith("%")]
+        if len(two_dec) < 5 or len(two_dec) < 0.6 * len(pct_like):
+            continue
+        hi = max(two_dec)
+        lo = min(two_dec)
+        for cell in col_cells:
+            m = _THREE_DIGIT_PCT_RE.match(cell.text.strip())
+            if not m:
+                continue
+            candidate = float(f"{m.group(1)}.{m.group(2)}")
+            if lo - 1.0 <= candidate <= hi + 1.0:
+                cell.text = f"{m.group(1)}.{m.group(2)}%"
 
 
 def _table_markdown(rows: list[list[Cell]], num_cols: int) -> str:
@@ -418,12 +526,35 @@ def _reconcile_low_confidence_atoms(table: Table, atoms: list[_Atom]) -> None:
             atom.text = cell.text.strip()
 
 
+def _is_two_panel_table(atoms: list[_Atom], num_cols: int) -> bool:
+    """Detect side-by-side repeated-header tables (e.g. two 3-col halves)."""
+    if num_cols < 4 or num_cols % 2 != 0:
+        return False
+    half = num_cols // 2
+    left_rows = _cluster_rows([a for a in atoms if a.col < half], 0, half)
+    right_rows = _cluster_rows([a for a in atoms if a.col >= half], half, num_cols)
+    if not left_rows or not right_rows:
+        return False
+
+    def sig(row: list[_Atom], offset: int) -> list[str]:
+        cols = [""] * half
+        for a in sorted(row, key=lambda x: (x.yc, x.x0)):
+            idx = a.col - offset
+            if 0 <= idx < half:
+                cols[idx] = (cols[idx] + " " + a.text).strip().lower()
+        return cols
+
+    return sig(left_rows[0], 0) == sig(right_rows[0], half) and any(sig(left_rows[0], 0))
+
+
 def refine_table_from_atoms(table: Table, atoms: list[_Atom]) -> Table | None:
     """Rebuild a Table's cells and markdown from atomic line boxes."""
     if not atoms:
         return None
 
-    col_bounds = _column_intervals(table)
+    col_bounds = _column_intervals_from_atoms(atoms, table.num_cols)
+    if col_bounds is None:
+        col_bounds = _column_intervals(table)
     if col_bounds is None:
         return None
 
@@ -433,7 +564,21 @@ def refine_table_from_atoms(table: Table, atoms: list[_Atom]) -> Table | None:
     ]
     _assign_columns(atoms, col_bounds, sep_x)
     _reconcile_low_confidence_atoms(table, atoms)
-    row_groups = _cluster_rows(atoms)
+
+    if _is_two_panel_table(atoms, table.num_cols):
+        half = table.num_cols // 2
+        left_rows = _cluster_rows([a for a in atoms if a.col < half], 0, half)
+        right_rows = _cluster_rows(
+            [a for a in atoms if a.col >= half], half, table.num_cols
+        )
+        n_rows = max(len(left_rows), len(right_rows))
+        row_groups = [
+            (left_rows[i] if i < len(left_rows) else [])
+            + (right_rows[i] if i < len(right_rows) else [])
+            for i in range(n_rows)
+        ]
+    else:
+        row_groups = _cluster_rows(atoms, 0, table.num_cols)
     if not row_groups:
         return None
 
@@ -509,6 +654,7 @@ def refine_table_from_atoms(table: Table, atoms: list[_Atom]) -> Table | None:
         new_cells.extend(row_cells)
         rows_for_md.append(row_cells)
 
+    _normalize_dropped_decimals(rows_for_md, table.num_cols)
     markdown = _table_markdown(rows_for_md, table.num_cols)
     return Table(
         num_rows=len(row_groups),
@@ -531,13 +677,14 @@ def refine_table(
         return table
 
     col_bounds = _column_intervals(table)
-    if col_bounds is None:
-        return table
-
-    sep_x = [
-        0.5 * (col_bounds[c][1] + col_bounds[c + 1][0])
-        for c in range(table.num_cols - 1)
-    ]
+    sep_x = (
+        [
+            0.5 * (col_bounds[c][1] + col_bounds[c + 1][0])
+            for c in range(table.num_cols - 1)
+        ]
+        if col_bounds is not None
+        else []
+    )
     atoms = _extract_native_atoms(pdf_page, table_bbox, sep_x)
     if not atoms:
         try:

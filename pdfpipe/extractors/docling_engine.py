@@ -56,7 +56,7 @@ def _build_converter(do_ocr: bool, settings: Settings) -> Any:
         try:
             from docling.datamodel.pipeline_options import RapidOcrOptions
 
-            options.ocr_options = RapidOcrOptions(lang=[settings.ocr_lang])
+            options.ocr_options = RapidOcrOptions(lang=[settings.ocr_lang], use_cls=False)
         except Exception:  # older/newer docling without RapidOCR: keep the default engine
             pass
 
